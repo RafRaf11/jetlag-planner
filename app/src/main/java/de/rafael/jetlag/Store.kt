@@ -52,6 +52,7 @@ object Store {
         for (t in trips) put(JSONObject().apply {
             put("id", t.id); put("name", t.name); put("pre", t.preShiftDays)
             t.airportBy?.let { put("airportBy", it.toString()) }
+            t.airportBefore?.let { put("airportBefore", it) }
             put("toAirport", t.toAirportMinutes); put("toAirportNote", t.toAirportNote)
             put("legs", JSONArray().apply {
                 for (l in t.legs) put(JSONObject().apply {
@@ -78,6 +79,7 @@ object Store {
                 o.optString("airportBy", "").takeIf { it.isNotEmpty() }?.let(LocalDateTime::parse),
                 o.optInt("toAirport", 60),
                 o.optString("toAirportNote", ""),
+                if (o.has("airportBefore")) o.getInt("airportBefore") else null,
             )
         }
     }

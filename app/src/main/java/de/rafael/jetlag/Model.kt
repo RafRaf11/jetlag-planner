@@ -24,11 +24,13 @@ data class Trip(
     val name: String,
     val legs: List<Leg>,
     val preShiftDays: Int,
-    /** When you want to be at the departure airport, local time; null means 2.5 h before departure. */
+    /** When you want to be at the departure airport, local time; null means [airportBefore]. */
     val airportBy: LocalDateTime? = null,
     /** Door to airport, in minutes, including waiting for the bus and a buffer. */
     val toAirportMinutes: Int = 60,
     val toAirportNote: String = "",
+    /** Minutes before departure at the airport; null (and no [airportBy]) means 2.5 h. */
+    val airportBefore: Int? = null,
 )
 
 /** Whether a recommendation was followed. */

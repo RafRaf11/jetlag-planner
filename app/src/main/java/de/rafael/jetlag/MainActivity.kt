@@ -417,12 +417,17 @@ private class LegDraft(l: Leg?) {
 private fun TripEditor(t: Trip, onDismiss: () -> Unit, onDelete: () -> Unit, onSave: (Trip) -> Unit) {
     var name by remember { mutableStateOf(t.name) }
     var pre by remember { mutableStateOf(t.preShiftDays) }
-    var airportBy by remember { mutableStateOf(t.airportBy?.let(editFmt::format) ?: "") }
+    var airportBy by remember { mutableStateOf(AirportEntry.text(t)) }
     var toAirport by remember { mutableStateOf(t.toAirportMinutes.toString()) }
-    val airportParsed = airportBy.trim().takeIf { it.isNotEmpty() }?.let { runCatching { LocalDateTime.parse(it, editFmt) }.getOrNull() }
     val legs = remember { mutableStateListOf(*t.legs.map { LegDraft(it) }.toTypedArray()) }
     val parsed = legs.map { it.parse() }
-    val ok = name.isNotBlank() && (airportBy.isBlank() || airportParsed != null) && parsed.isNotEmpty() && parsed.all { it != null } &&
+    val flights = parsed.filterNotNull().sortedBy { it.depInstant }
+    // While a flight is incomplete the first departure is not known for sure.
+    val firstDep = flights.firstOrNull()?.dep?.takeIf { flights.size == parsed.size }
+    val airport = AirportEntry.parse(airportBy, firstDep)
+    val draft = t.copy(name = name.trim(), legs = flights, preShiftDays = pre, toAirportMinutes = toAirport.toIntOrNull() ?: 60,
+        airportBy = (airport as? AirportEntry.At)?.time, airportBefore = (airport as? AirportEntry.Before)?.minutes)
+    val ok = name.isNotBlank() && airport != null && parsed.isNotEmpty() && parsed.all { it != null } &&
         parsed.filterNotNull().all { it.arrInstant.isAfter(it.depInstant) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -435,10 +440,24 @@ private fun TripEditor(t: Trip, onDismiss: () -> Unit, onDelete: () -> Unit, onS
                     TextButton({ if (pre > 0) pre-- }) { Text("−") }
                     TextButton({ if (pre < 5) pre++ }) { Text("+") }
                 }
-                OutlinedTextField(airportBy, { airportBy = it }, label = { Text(tr("At the airport by (empty: 2.5 h before)", "Am Flughafen um (leer: 2,5 h vorher)")) },
-                    isError = airportBy.isNotBlank() && airportParsed == null, singleLine = true)
+                OutlinedTextField(airportBy, { airportBy = it }, label = { Text(tr("At the airport, hours before departure", "Am Flughafen, Stunden vor Abflug")) },
+                    placeholder = { Text(tr("2.5", "2,5")) },
+                    isError = airport == null && (firstDep != null || !airportBy.contains(':')), singleLine = true,
+                    supportingText = {
+                        Text(when {
+                            airport != null && firstDep != null -> {
+                                fun at(i: Instant) = i.atZone(flights.first().depZone).toLocalDateTime()
+                                    .let { if (it.toLocalDate() == firstDep.toLocalDate()) hm.format(it) else editFmt.format(it) }
+                                val there = at(draft.airportInstant()); val leave = at(draft.leaveInstant())
+                                tr("At the airport $there, leave at $leave", "Am Flughafen $there, Aufbruch $leave")
+                            }
+                            airport != null || firstDep == null && airportBy.contains(':') -> tr("Hours such as 1.5, or a time such as 17:05", "Stunden wie 1,5 oder eine Uhrzeit wie 17:05")
+                            else -> tr("Hours up to 12 (1.5) or a time before departure (17:05)", "Stunden bis 12 (1,5) oder Uhrzeit vor dem Abflug (17:05)")
+                        })
+                    })
+                Spacer(Modifier.height(4.dp))
                 OutlinedTextField(toAirport, { toAirport = it.filter(Char::isDigit) }, label = { Text(tr("Door to airport, minutes", "Tür bis Flughafen, Minuten")) }, singleLine = true)
-                Text(tr("Times are local at each airport (yyyy-MM-dd HH:mm). Airports: IATA code or a zone like Europe/Berlin.", "Zeiten sind die Ortszeit am jeweiligen Flughafen (JJJJ-MM-TT HH:MM). Flughäfen: IATA-Code oder eine Zone wie Europe/Berlin."),
+                Text(tr("Flight times are local at each airport (yyyy-MM-dd HH:mm). Airports: IATA code or a zone like Europe/Berlin.", "Flugzeiten sind die Ortszeit am jeweiligen Flughafen (JJJJ-MM-TT HH:MM). Flughäfen: IATA-Code oder eine Zone wie Europe/Berlin."),
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 legs.forEachIndexed { i, l ->
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -461,8 +480,7 @@ private fun TripEditor(t: Trip, onDismiss: () -> Unit, onDelete: () -> Unit, onS
             }
         },
         confirmButton = {
-            TextButton({ onSave(t.copy(name = name.trim(), legs = parsed.filterNotNull().sortedBy { it.depInstant }, preShiftDays = pre,
-                airportBy = airportParsed, toAirportMinutes = toAirport.toIntOrNull() ?: 60)) }, enabled = ok) { Text(tr("Save", "Speichern")) }
+            TextButton({ onSave(draft) }, enabled = ok) { Text(tr("Save", "Speichern")) }
         },
         dismissButton = { TextButton(onDismiss) { Text(tr("Cancel", "Abbrechen")) } },
     )

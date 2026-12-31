@@ -101,7 +101,7 @@ object Planner {
         fun zoneAt(t: Instant): ZoneId = legs.lastOrNull { !t.isBefore(it.arrInstant) }?.arrZone ?: origin
         // The landing where the clock changes (SFO on the way out, MUC on the way back).
         val zoneLeg = legs.firstOrNull { it.depZone.rules.getOffset(it.arrInstant) != it.arrZone.rules.getOffset(it.arrInstant) }
-        val airportBy = trip.airportBy?.atZone(origin)?.toInstant() ?: depart.minus(Duration.ofMinutes(150))
+        val airportBy = trip.airportInstant()
         val changes = mutableListOf<String>()
         fun dayDate(t: Instant): LocalDate = t.atZone(zoneAt(t)).toLocalDate()
         fun answers(kind: Kind, d: LocalDate) = fb.filterKeys { it.startsWith("${kind.name}|$d|") }.values
@@ -113,7 +113,7 @@ object Planner {
             if (l.isEmpty() && k.isEmpty()) return 1.0
             return 0.25 + 0.6 * (if (l.isEmpty()) 1.0 else l.average()) + 0.15 * (if (k.isEmpty()) 1.0 else k.average())
         }
-        val leave = airportBy.minus(Duration.ofMinutes(trip.toAirportMinutes.toLong()))
+        val leave = trip.leaveInstant()
 
         // Nights before departure: 0 is the last ordinary one, 1..N are shifted 1 h a day.
         val n = if (dir == 0) 0 else trip.preShiftDays.coerceIn(0, 7)
